@@ -87,9 +87,9 @@ def _build_dossier(db, row: dict) -> EventDossier:
         source=SourceInfo(
             primary_source=row.get("primary_source_id", ""),
             primary_source_id=row.get("primary_source_id"),
-            authority=0,  # not stored at event level
+            authority=_lookup_authority(db, row.get("primary_source_id")),
             source_count=row.get("source_count") or 0,
-            sources=[],
+            sources=_extract_source_names(row),
         ),
         actors=row.get("actors") or [],
         keywords=row.get("keywords") or [],
@@ -103,3 +103,33 @@ def _build_dossier(db, row: dict) -> EventDossier:
         llm_analysis=row.get("llm_analysis"),
         extraction_method=row.get("extraction_method"),
     )
+
+
+def _lookup_authority(db, primary_source_id: str | None) -> int:
+    """Look up authority from source_registry."""
+    if not primary_source_id:
+        return 0
+    try:
+        r = db.execute(
+            "SELECT authority FROM source_registry WHERE source_id=?",
+            (primary_source_id,),
+        ).fetchone()
+        return r[0] if r else 0
+    except Exception:
+        return 0
+
+
+def _extract_source_names(row: dict) -> list[str]:
+    """Extract source names from source_chain JSON."""
+    chain = row.get("source_chain")
+    if isinstance(chain, list):
+        return list({sc.get("source_name", "") for sc in chain if sc.get("source_name")})
+    if isinstance(chain, str):
+        try:
+            import json
+            data = json.loads(chain)
+            if isinstance(data, list):
+                return list({sc.get("source_name", "") for sc in data if sc.get("source_name")})
+        except Exception:
+            pass
+    return []
